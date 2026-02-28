@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"community-marketplace/internal/cache"
 	"community-marketplace/internal/database"
 	"community-marketplace/internal/models"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
@@ -51,6 +53,9 @@ func CreateProduct(c *gin.Context) {
 		return
 	}
 
+	// 清除商品列表缓存
+	cache.DelProductListCache()
+
 	c.JSON(http.StatusOK, gin.H{
 		"message": "商品已提交审核",
 		"product": product,
@@ -63,6 +68,23 @@ func GetProducts(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 
+	// 尝试从缓存获取
+	cacheKey := category
+	if cacheKey == "" {
+		cacheKey = "all"
+	}
+	
+	cachedData, err := cache.GetProductList(cacheKey, page)
+	if err == nil && cachedData != "" {
+		// 缓存命中，直接返回
+		var result map[string]interface{}
+		if json.Unmarshal([]byte(cachedData), &result) == nil {
+			c.JSON(http.StatusOK, result)
+			return
+		}
+	}
+
+	// 缓存未命中，查询数据库
 	query := database.DB.Model(&models.Product{}).Where("status = ?", models.ProductApproved)
 
 	// 分类筛选
@@ -102,18 +124,42 @@ func GetProducts(c *gin.Context) {
 		})
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"products":  result,
 		"total":     total,
 		"page":      page,
 		"page_size": pageSize,
-	})
+	}
+
+	// 缓存结果
+	cache.SetProductList(cacheKey, page, response)
+
+	c.JSON(http.StatusOK, response)
 }
 
 // GetProductDetail 获取商品详情
 func GetProductDetail(c *gin.Context) {
 	productID := c.Param("id")
+	productIDUint, _ := strconv.ParseUint(productID, 10, 32)
 
+	// 尝试从缓存获取
+	cachedData, err := cache.GetProductDetail(uint(productIDUint))
+	if err == nil && cachedData != "" {
+		var product models.Product
+		if json.Unmarshal([]byte(cachedData), &product) == nil {
+			// 增加浏览量（异步，不影响响应）
+			go func() {
+				database.DB.Model(&models.Product{}).Where("id = ?", productID).
+					Update("view_count", gorm.Expr("view_count + 1"))
+				cache.IncrProductView(uint(productIDUint))
+			}()
+			
+			c.JSON(http.StatusOK, product)
+			return
+		}
+	}
+
+	// 缓存未命中，查询数据库
 	var product models.Product
 	if err := database.DB.Preload("Merchant").First(&product, productID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
@@ -122,6 +168,13 @@ func GetProductDetail(c *gin.Context) {
 
 	// 增加浏览量
 	database.DB.Model(&product).Update("view_count", product.ViewCount+1)
+	product.ViewCount++
+
+	// 缓存商品详情
+	cache.SetProductDetail(uint(productIDUint), product)
+	
+	// 记录浏览量到Redis（用于统计热门商品）
+	cache.IncrProductView(uint(productIDUint))
 
 	c.JSON(http.StatusOK, product)
 }
@@ -165,6 +218,10 @@ func UpdateProduct(c *gin.Context) {
 		return
 	}
 
+	// 清除缓存
+	cache.DelProductDetail(product.ID)
+	cache.DelProductListCache()
+
 	c.JSON(http.StatusOK, gin.H{"message": "更新成功"})
 }
 
@@ -199,6 +256,10 @@ func ToggleProductStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
 		return
 	}
+
+	// 清除缓存
+	cache.DelProductDetail(product.ID)
+	cache.DelProductListCache()
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "操作成功",

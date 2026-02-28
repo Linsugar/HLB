@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"community-marketplace/internal/cache"
 	"community-marketplace/internal/config"
 	"community-marketplace/internal/database"
 	"community-marketplace/internal/models"
@@ -36,6 +37,14 @@ func AuthMiddleware() gin.HandlerFunc {
 		}
 
 		tokenString := parts[1]
+
+		// 检查token是否在黑名单中
+		if cache.IsTokenBlacklisted(tokenString) {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "token已失效，请重新登录"})
+			c.Abort()
+			return
+		}
+
 		claims := &Claims{}
 
 		token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
@@ -48,9 +57,10 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// 将用户信息存入上下文
+		// 将用户信息和token存入上下文
 		c.Set("user_id", claims.UserID)
 		c.Set("openid", claims.OpenID)
+		c.Set("token", tokenString) // 保存token，用于登出时加入黑名单
 		c.Next()
 	}
 }

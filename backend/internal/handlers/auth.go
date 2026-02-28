@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"community-marketplace/internal/cache"
 	"community-marketplace/internal/config"
 	"community-marketplace/internal/database"
 	"community-marketplace/internal/middleware"
@@ -99,6 +100,40 @@ func WechatLogin(c *gin.Context) {
 		"user":     user,
 		"is_admin": isAdmin,
 	})
+}
+
+// Logout 用户登出
+func Logout(c *gin.Context) {
+	tokenString, exists := c.Get("token")
+	if !exists {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "未找到token"})
+		return
+	}
+
+	// 解析token获取过期时间
+	token, err := jwt.ParseWithClaims(tokenString.(string), &middleware.Claims{}, func(token *jwt.Token) (interface{}, error) {
+		return []byte(config.AppConfig.JWT.Secret), nil
+	})
+
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+		return
+	}
+
+	claims, ok := token.Claims.(*middleware.Claims)
+	if !ok {
+		c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+		return
+	}
+
+	// 计算token剩余有效期
+	expiration := time.Until(claims.ExpiresAt.Time)
+	if expiration > 0 {
+		// 将token加入黑名单，过期时间为token的剩余有效期
+		cache.AddTokenToBlacklist(tokenString.(string), expiration)
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
 }
 
 // generateToken 生成JWT token

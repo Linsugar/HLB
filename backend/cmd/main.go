@@ -1,6 +1,7 @@
 package main
 
 import (
+	"community-marketplace/internal/cache"
 	"community-marketplace/internal/config"
 	"community-marketplace/internal/database"
 	"community-marketplace/internal/router"
@@ -29,6 +30,12 @@ func main() {
 	if err := database.AutoMigrate(); err != nil {
 		log.Fatalf("Failed to migrate database: %v", err)
 	}
+
+	// 初始化Redis
+	if err := cache.InitRedis(); err != nil {
+		log.Fatalf("Failed to initialize Redis: %v", err)
+	}
+	defer cache.Close()
 
 	// 初始化COS
 	if err := services.InitCOS(); err != nil {

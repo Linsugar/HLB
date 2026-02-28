@@ -3,6 +3,7 @@ package router
 import (
 	"community-marketplace/internal/handlers"
 	"community-marketplace/internal/middleware"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -33,7 +34,7 @@ func SetupRouter() *gin.Engine {
 		// 认证相关（无需登录）
 		auth := api.Group("/auth")
 		{
-			auth.POST("/login", handlers.WechatLogin)
+			auth.POST("/login", middleware.IPRateLimit(10, time.Minute), handlers.WechatLogin)
 		}
 
 		// 上传配置（无需登录）
@@ -42,10 +43,12 @@ func SetupRouter() *gin.Engine {
 		// 需要登录的路由
 		authorized := api.Group("")
 		authorized.Use(middleware.AuthMiddleware())
+		authorized.Use(middleware.DefaultRateLimit()) // 添加默认限流
 		{
 			// 用户信息
 			authorized.GET("/user/info", handlers.GetUserInfo)
 			authorized.PUT("/user/profile", handlers.UpdateUserProfile)
+			authorized.POST("/auth/logout", handlers.Logout) // 登出接口
 
 			// 文件上传
 			authorized.POST("/upload/image", handlers.UploadImage)
