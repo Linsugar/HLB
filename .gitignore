@@ -1,0 +1,31 @@
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Environment variables
+.env
+.env.local
+
+# Backend specific
+backend/config/config.yaml
+backend/bin/
+backend/uploads/
+
+# Node modules (if frontend added)
+node_modules/
+dist/
+
+# Temporary files
+*.tmp
+*.temp
